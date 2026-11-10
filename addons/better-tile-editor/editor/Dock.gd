@@ -2737,9 +2737,11 @@ func _restore_cells(cells: Array) -> Array:
 	cells = STRETCH_TERRAIN.affected(tilemap, BetterTileEditor, cells)
 	if not ObjectTerrain.stroke_affects_objects(tilemap, cells, -1 if paint_mode == PaintMode.ERASE else selected_entry):
 		return cells
+	var restore: Array = ObjectTerrain.expand_cells(tilemap, cells) if ObjectTerrain.has_objects(tileset) else cells
+	# Beyond the stroke, the mass pass rewrites only the cells holding mass drawings.
 	if ObjectTerrain.has_mass(tileset):
-		cells = cells + tilemap.get_used_cells()
-	return ObjectTerrain.expand_cells(tilemap, cells) if ObjectTerrain.has_objects(tileset) else cells
+		restore = restore + ObjectTerrain.mass_cells(tilemap)
+	return restore
 
 
 func _cells_in_area(area: Rect2i) -> Array:
@@ -9098,7 +9100,7 @@ func set_seams(cells: Array, adding: bool) -> void:
 	if ObjectTerrain.has_objects(tileset):
 		restore = ObjectTerrain.expand_cells(tilemap, changed)
 	if ObjectTerrain.has_mass(tileset):
-		restore = restore + tilemap.get_used_cells()
+		restore = restore + ObjectTerrain.mass_cells(tilemap)
 	undo_manager.create_action(tr("Add seams") if adding else tr("Remove seams"), UndoRedo.MERGE_DISABLE, tilemap)
 	undo_manager.add_do_method(BetterTileEditor, &"restore_seams", tilemap, after)
 	if adding:

@@ -422,15 +422,27 @@ static func expand_cells(tm: TileMapLayer, cells: Array) -> Array:
 	var objects := get_objects(tm.tile_set) if tm and tm.tile_set else []
 	if objects.is_empty():
 		return cells
+	# The offsets of the block and its eight neighbours, in the order they were always added.
+	var offsets := []
+	for o in objects:
+		var around := PackedVector2Array()
+		for step in [Vector2i.ZERO] + steps_for(o["size"]).values():
+			for q in cells_of(o["size"]):
+				around.append(Vector2(step + q["off"]))
+		offsets.append(around)
 	var out := {}
+	var seen := []
+	for o in objects:
+		seen.append({})
 	for c in cells:
 		out[c] = true
-		for o in objects:
-			var anchor := anchor_of(c, o["size"])
-			var steps := steps_for(o["size"])
-			for step in [Vector2i.ZERO] + steps.values():
-				for q in cells_of(o["size"]):
-					out[anchor + step + q["off"]] = true
+		for i in objects.size():
+			var anchor := anchor_of(c, objects[i]["size"])
+			if seen[i].has(anchor):
+				continue
+			seen[i][anchor] = true
+			for off in offsets[i]:
+				out[anchor + Vector2i(off)] = true
 	return out.keys()
 
 
@@ -561,22 +573,11 @@ static func fix_mass(tm: TileMapLayer, allow_new := true, stroke: Array = [], pa
 		var size := object_size(ts, id)
 		var cfg := object_config(ts, id)
 		var base := base_rect(size, cfg)
-		var blocks := detect_blocks(ts, id, size)
-
-		var lone_at: Array = cfg.get("lone", [])
-		var lone := Vector2i(lone_at[0], lone_at[1]) if lone_at.size() == 2 else Vector2i(-1, -1)
-		var fill: Dictionary = {}
-		var tree: Dictionary = {}
-		for b in blocks:
-			if b["rect"].position == lone:
-				tree = b
-			elif fill.is_empty():
-				fill = b
-		if tree.is_empty():
+		var drawings := _mass_drawings(ts, id, size, cfg)
+		if drawings.is_empty():
 			continue
-		# No filler: the tree tile marks the region, the marker keep it invisible.
-		if fill.is_empty():
-			fill = tree
+		var fill: Dictionary = drawings[0]
+		var tree: Dictionary = drawings[1]
 		var owner := {}
 		for b in [fill, tree]:
 			for dy in size.y:
@@ -658,6 +659,48 @@ static func fix_mass(tm: TileMapLayer, allow_new := true, stroke: Array = [], pa
 			tm.set_meta(MASS_PLACEMENTS, saved)
 	_stack(tm, ts, placements, painted)
 	return placements.size()
+
+
+## The filler and tree drawings of mass [param id], or empty when it has no tree drawing.
+static func _mass_drawings(ts: TileSet, id: int, size: Vector2i, cfg: Dictionary) -> Array:
+	var lone_at: Array = cfg.get("lone", [])
+	var lone := Vector2i(lone_at[0], lone_at[1]) if lone_at.size() == 2 else Vector2i(-1, -1)
+	var fill: Dictionary = {}
+	var tree: Dictionary = {}
+	for b in detect_blocks(ts, id, size):
+		if b["rect"].position == lone:
+			tree = b
+		elif fill.is_empty():
+			fill = b
+	if tree.is_empty():
+		return []
+	# No filler: the tree tile marks the region, the marker keep it invisible.
+	if fill.is_empty():
+		fill = tree
+	return [fill, tree]
+
+
+## The cells of the layer itself that fix_mass may rewrite: those holding a tile of a mass drawing.
+static func mass_cells(tm: TileMapLayer) -> Array:
+	var ts := tm.tile_set if tm else null
+	if ts == null or not ts.has_meta(TERRAIN_META):
+		return []
+	var meta = ts.get_meta(TERRAIN_META)
+	if typeof(meta) != TYPE_DICTIONARY:
+		return []
+	var out := {}
+	var terrains: Array = meta.get("terrains", [])
+	for id in terrains.size():
+		var t: Array = terrains[id]
+		if t.size() < 3 or t[2] != TYPE_OBJECT or not is_mass(ts, id):
+			continue
+		var size := object_size(ts, id)
+		for b in _mass_drawings(ts, id, size, object_config(ts, id)):
+			for dy in size.y:
+				for dx in size.x:
+					for c in tm.get_used_cells_by_id(b["source_id"], b["rect"].position + Vector2i(dx, dy)):
+						out[c] = true
+	return out.keys()
 
 
 ## Adopt visible trees frop scenes saved before placements were recorded.
