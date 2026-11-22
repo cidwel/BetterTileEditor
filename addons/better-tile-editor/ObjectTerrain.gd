@@ -290,6 +290,7 @@ static func _rebuild(tm: TileMapLayer, anchor: Vector2i, o: Dictionary, objects:
 
 	# A block holding a seam joins nothing, and nothing joins it.
 	var seams: Dictionary = tm.get_meta(SEAM_META, {})
+	var by_hand: Dictionary = tm.get_meta(HAND_PLACED_META, {})
 	var steps := steps_for(o["size"])
 	var has := {}
 	var sealed := _block_has_seam(seams, anchor, block_cells)
@@ -298,7 +299,7 @@ static func _rebuild(tm: TileMapLayer, anchor: Vector2i, o: Dictionary, objects:
 			and not object_at(tm, anchor + steps[side], o, objects).is_empty()
 
 	for c in block_cells:
-		if seams.has(anchor + c["off"]):
+		if seams.has(anchor + c["off"]) or by_hand.has(anchor + c["off"]):
 			continue
 		var fused := true
 		for side in c["sides"]:
@@ -446,13 +447,18 @@ static func expand_cells(tm: TileMapLayer, cells: Array) -> Array:
 	return out.keys()
 
 
-static func fix_cells(tm: TileMapLayer, cells: Array, erasing: bool = false, paint_type: int = -1) -> void:
+## [param loose]: the stroke put down loose tiles (the Single tile brush), which stay as placed, so
+## no object whose block they fall in is rebuilt over them.
+static func fix_cells(tm: TileMapLayer, cells: Array, erasing: bool = false, paint_type: int = -1,
+		loose: bool = false) -> void:
 	if tm == null or tm.tile_set == null:
 		return
 	if erasing and can_erase_mass_locally(tm, cells):
 		erase_mass_locally(tm, cells)
 		return
 	fix_mass(tm, not erasing, cells, paint_type)
+	if loose and not erasing:
+		return
 	var objects := get_objects(tm.tile_set)
 	if objects.is_empty():
 		return

@@ -2508,7 +2508,7 @@ func _canvas_input(event: InputEvent) -> bool:
 						undo_manager.add_do_method(tilemap, &"erase_cell", coord)
 			
 			undo_manager.add_do_method(BetterTileEditor, &"update_terrain_area", tilemap, area)
-			_add_post_process(rectangle_cells, paint_mode == PaintMode.ERASE, false)
+			_add_post_process(rectangle_cells, paint_mode == PaintMode.ERASE, false, _is_single(type))
 			if ObjectTerrain.has_mass(tileset):
 				terrain_undo.create_tile_restore_point(undo_manager, tilemap, _restore_cells(rectangle_cells))
 			terrain_undo.create_tile_restore_point_area(undo_manager, tilemap, area.grow(2))
@@ -2529,7 +2529,7 @@ func _canvas_input(event: InputEvent) -> bool:
 				for c in cells:
 					undo_manager.add_do_method(tilemap, &"erase_cell", c)
 			undo_manager.add_do_method(BetterTileEditor, &"update_terrain_cells", tilemap, cells)
-			_add_post_process(cells, paint_mode == PaintMode.ERASE, false)
+			_add_post_process(cells, paint_mode == PaintMode.ERASE, false, _is_single(type))
 			terrain_undo.create_tile_restore_point(undo_manager, tilemap, _restore_cells(cells))
 			undo_manager.commit_action()
 			update_overlay.emit()
@@ -2668,7 +2668,7 @@ func _canvas_input(event: InputEvent) -> bool:
 				for c in cells:
 					terrain_undo.add_do_method(undo_manager, tilemap, &"erase_cell", [c])
 			terrain_undo.add_do_method(undo_manager, BetterTileEditor, &"update_terrain_cells", [tilemap, cells])
-			_add_post_process(cells, paint_mode == PaintMode.ERASE, true)
+			_add_post_process(cells, paint_mode == PaintMode.ERASE, true, _is_single(type))
 			terrain_undo.create_tile_restore_point(undo_manager, tilemap, _restore_cells(cells))
 			undo_manager.commit_action()
 			terrain_undo.action_count += 1
@@ -2693,13 +2693,14 @@ func _scattered_with_brush(type: int, cells: Array) -> Array:
 		and rect.has_point(decor.get_cell_atlas_coords(c)))
 
 
-func _add_post_process(cells: Array, erasing: bool, merged: bool) -> void:
+## [param loose]: the cells got the Single tile brush, see [method ObjectTerrain.fix_cells].
+func _add_post_process(cells: Array, erasing: bool, merged: bool, loose := false) -> void:
 	var t := PERF.begin()
-	_add_post_process_timed(cells, erasing, merged)
+	_add_post_process_timed(cells, erasing, merged, loose)
 	PERF.end("dock.post_process", t)
 
 
-func _add_post_process_timed(cells: Array, erasing: bool, merged: bool) -> void:
+func _add_post_process_timed(cells: Array, erasing: bool, merged: bool, loose: bool) -> void:
 	if erasing:
 		_scatter_paint(cells, true, merged)
 		if cells.all(func(c): return tilemap.get_cell_source_id(c) == -1):
@@ -2721,9 +2722,9 @@ func _add_post_process_timed(cells: Array, erasing: bool, merged: bool) -> void:
 	if cells.is_empty() or !ObjectTerrain.has_objects(tileset) or not ObjectTerrain.stroke_affects_objects(tilemap, cells, -1 if erasing else selected_entry):
 		return
 	if merged:
-		terrain_undo.add_do_method(undo_manager, ObjectTerrain, &"fix_cells", [tilemap, cells, erasing, selected_entry])
+		terrain_undo.add_do_method(undo_manager, ObjectTerrain, &"fix_cells", [tilemap, cells, erasing, selected_entry, loose])
 	else:
-		undo_manager.add_do_method(ObjectTerrain, &"fix_cells", tilemap, cells, erasing, selected_entry)
+		undo_manager.add_do_method(ObjectTerrain, &"fix_cells", tilemap, cells, erasing, selected_entry, loose)
 	if ObjectTerrain.has_mass(tileset):
 		undo_manager.add_undo_method(ObjectTerrain, &"fix_mass_deferred", tilemap)
 
@@ -3274,9 +3275,10 @@ func _pick_at_timed(cell: Vector2i) -> void:
 		selection.add_node(layer)
 		EditorInterface.edit_node(layer)
 		# The dock may switch tileset first, so pick deferred.
-		_pick_from.call_deferred(layer, at)
+		_pick_from.call_deferred(layer, at, _pick_is_tile())
 		return
-	_pick_from(layer, at)
+	# With Single tile chosen the picker takes the tile, not the terrain it belongs to.
+	_pick_from(layer, at, _pick_is_tile())
 
 
 var _instanced_dialog: ConfirmationDialog
@@ -4660,7 +4662,7 @@ func _bucket_fill(region: Array, erasing: bool, anchor: Vector2i, on_faces := fa
 		for c in cells:
 			undo_manager.add_do_method(tilemap, &"erase_cell", c)
 	undo_manager.add_do_method(BetterTileEditor, &"update_terrain_cells", tilemap, cells)
-	_add_post_process(cells, erasing, false)
+	_add_post_process(cells, erasing, false, _is_single(type))
 	terrain_undo.create_tile_restore_point(undo_manager, tilemap, _restore_cells(cells))
 	undo_manager.commit_action()
 
