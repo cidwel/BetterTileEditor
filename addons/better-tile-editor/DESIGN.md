@@ -3214,8 +3214,15 @@ game reads them as if they were drawn in the TileSet editor.
   is on, one-way, the atlas tile and the map layer. Moving or clicking hides it.
 - **Overlay:** each tile's polygons are drawn in red over the atlas and, while the
   tool is active, over every visible layer of the scene with this tile set (tile
-  and cell flips applied, one triangle mesh per draw). The colour, its opacity and whether the map shows it are in the options
-  window.
+  and cell flips applied, one triangle mesh per draw), only for the cells in view.
+  Each polygon is outlined too, in one `draw_multiline_colors` call, once a tile
+  is at least 8 px on screen. The colour and its opacity are in the options window;
+  whether the map shows it is "Show on map" in the side panel (default on, the
+  same setting as the options window's check). The overlay is redrawn on every
+  undoable edit (`version_changed`), so cells painted with Godot's own tools, undo
+  and redo show at once. Godot's `TileMapLayer.collision_visibility_mode` is not
+  used: it draws every physics layer in one debug colour, is a property saved in
+  the scene, and stays on whatever tool is selected.
 
 Each stroke, press to release, is one undo step. The polygons change live while
 dragging and the action is committed without running at the end; the terrain list

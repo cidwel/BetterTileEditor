@@ -138,8 +138,20 @@ static func add_to_mesh(mesh: Dictionary, polygon: PackedVector2Array, color: Co
 		mesh.indices.append(start + i)
 
 
+## Appends the polygon's edges to the mesh's line list, drawn with draw_multiline_colors.
+static func add_outline(mesh: Dictionary, polygon: PackedVector2Array, color: Color) -> void:
+	var n := polygon.size()
+	if n < 2:
+		return
+	for i in n:
+		mesh.lines.append(polygon[i])
+		mesh.lines.append(polygon[(i + 1) % n])
+		mesh.line_colors.append(color)
+
+
 static func new_mesh() -> Dictionary:
-	return {points = PackedVector2Array(), colors = PackedColorArray(), indices = PackedInt32Array()}
+	return {points = PackedVector2Array(), colors = PackedColorArray(), indices = PackedInt32Array(),
+		lines = PackedVector2Array(), line_colors = PackedColorArray()}
 
 
 static func overlay_color() -> Color:
@@ -152,6 +164,10 @@ static func overlay_color() -> Color:
 static func overlay_on_map() -> bool:
 	var settings := EditorInterface.get_editor_settings()
 	return not settings.has_setting(OVERLAY_ON_MAP_SETTING) or bool(settings.get_setting(OVERLAY_ON_MAP_SETTING))
+
+
+static func set_overlay_on_map(on: bool) -> void:
+	EditorInterface.get_editor_settings().set_setting(OVERLAY_ON_MAP_SETTING, on)
 
 
 ## Each physics layer's colour, the same in the map, the atlas and the shape editor.

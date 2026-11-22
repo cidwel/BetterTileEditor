@@ -25,7 +25,7 @@ A fork of [BetterTerrain](https://github.com/Portponky/better-terrain) by
 - Stretch terrains: one block of tiles that grows to fill any region
 - A slope tool for 2×1 and 1×1 slopes
 - Quick tile animations from a selection of frames, looping or ping-pong
-- A Collisions tool: click tiles, in the atlas or on the map, to make them solid
+- A Collisions tool: click tiles, in the atlas or on the map, to make them solid. While it is selected the map shows the collision shapes of the visible cells, filled and outlined, one colour per physics layer ("Show on map" in its panel)
 - Complete terrain: builds the pieces a Match terrain is missing from quarters of the ones you drew
 - A collision shape editor: detect shapes from the sprite or draw them by hand
 - A Custom data tool to paint, inspect and pick tile custom data, with presets

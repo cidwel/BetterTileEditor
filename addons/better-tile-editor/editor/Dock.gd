@@ -5909,6 +5909,7 @@ func _build_options_window() -> void:
 	_collision_on_map_check.focus_mode = Control.FOCUS_NONE
 	_collision_on_map_check.toggled.connect(func(on: bool) -> void:
 		settings.set_setting(COLLISIONS.OVERLAY_ON_MAP_SETTING, on)
+		_sync_collision_mode()
 		update_overlay.emit())
 	side.add_child(_collision_on_map_check)
 
@@ -6075,6 +6076,8 @@ func _watch_layer_order() -> void:
 	# Undo changes bypass paint handlers, so watch history changes for regeneration.
 	if undo_manager != null and not undo_manager.version_changed.is_connected(_mark_cliffs_dirty):
 		undo_manager.version_changed.connect(_mark_cliffs_dirty)
+	if undo_manager != null and not undo_manager.version_changed.is_connected(_refresh_collision_overlay):
+		undo_manager.version_changed.connect(_refresh_collision_overlay)
 
 	var parent: Node = tilemap.get_parent() if tilemap != null else null
 	if parent == _order_watch_parent:
@@ -6126,6 +6129,12 @@ func _rebuild_cliffs_now_timed() -> void:
 			changed = STRETCH_TERRAIN.rebuild(c, BetterTileEditor).written > 0 or changed
 
 	if changed:
+		update_overlay.emit()
+
+
+## Cells or shapes changed by any undoable edit, the editor's own painter and undo included.
+func _refresh_collision_overlay() -> void:
+	if _collision_mode() and COLLISIONS.overlay_on_map():
 		update_overlay.emit()
 
 
@@ -7567,6 +7576,7 @@ const COLLISION_ENTRY := -10
 const COLLISION_COLOR := Color(0.85, 0.2, 0.2)
 ## Beyond this many cells in view, only used cells are walked for the map overlay.
 const MAX_COLLISION_SCAN := 60000
+const MIN_OUTLINE_TILE_PX := 8.0
 
 var _collision_panel: PanelContainer
 var _collision_layer_index := 0
@@ -7789,6 +7799,11 @@ func _build_collision_panel() -> void:
 	_collision_panel.bits_changed.connect(_set_collision_bits)
 	_collision_panel.all_layers_toggled.connect(func(on: bool) -> void:
 		COLLISIONS.set_show_all_layers(on)
+		update_overlay.emit())
+	_collision_panel.on_map_toggled.connect(func(on: bool) -> void:
+		COLLISIONS.set_overlay_on_map(on)
+		if _collision_on_map_check != null:
+			_collision_on_map_check.set_pressed_no_signal(on)
 		update_overlay.emit())
 	_collision_tip_timer = Timer.new()
 	_collision_tip_timer.one_shot = true
@@ -8135,6 +8150,8 @@ func _draw_map_collisions(overlay: Control, transform: Transform2D) -> void:
 	var mesh := _map_collision_mesh(transform)
 	if not mesh.indices.is_empty():
 		RenderingServer.canvas_item_add_triangle_array(overlay.get_canvas_item(), mesh.indices, mesh.points, mesh.colors)
+	if not mesh.lines.is_empty():
+		overlay.draw_multiline_colors(mesh.lines, mesh.line_colors, 1.0)
 	_draw_level_edges(overlay, transform)
 	if _collision_tip_ready and not _collision_stroking:
 		_draw_collision_tip(overlay, _collision_hits_at(transform.affine_inverse() * _collision_tip_at))
@@ -8173,6 +8190,11 @@ func _map_collision_mesh(transform: Transform2D) -> Dictionary:
 		var view_world := Rect2(tilemap.to_global(tilemap.map_to_local(_view_cells.position)), Vector2.ZERO) \
 			.expand(tilemap.to_global(tilemap.map_to_local(_view_cells.end)))
 		var to_overlay := transform * tilemap.global_transform.affine_inverse()
+		# Outlines only once a tile is big enough on screen for its edges to read.
+		var outlined := absf(transform.get_scale().x) * tileset.tile_size.x >= MIN_OUTLINE_TILE_PX
+		var outline_colors := {}
+		for physics: int in drawn:
+			outline_colors[physics] = Color(drawn[physics], minf(1.0, drawn[physics].a + 0.4))
 		for map_layer: TileMapLayer in _collision_layers():
 			if not map_layer.collision_enabled:
 				continue
@@ -8198,7 +8220,10 @@ func _map_collision_mesh(transform: Transform2D) -> Dictionary:
 						var td := _cell_tile_data(source_id, coords, alt)
 						shapes[key] = COLLISIONS.cell_polygons(td, physics, alt & COLLISIONS.FLIP_FLAGS) if td != null else []
 					for polygon: PackedVector2Array in shapes[key]:
-						COLLISIONS.add_to_mesh(mesh, cell_transform * polygon, drawn[physics])
+						var shown := cell_transform * polygon
+						COLLISIONS.add_to_mesh(mesh, shown, drawn[physics])
+						if outlined:
+							COLLISIONS.add_outline(mesh, shown, outline_colors[physics])
 	return mesh
 
 ## Walled edges and hops of layers with cliff_hops_at(cell) -> [[direction, landing or null], ...]:

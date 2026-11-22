@@ -5,6 +5,7 @@ extends PanelContainer
 signal physics_layer_picked(index: int)
 signal bits_changed(index: int, collision_layer: int, collision_mask: int)
 signal all_layers_toggled(on: bool)
+signal on_map_toggled(on: bool)
 
 const HINT_COLOR := Color(0.7, 0.75, 0.85)
 const Collisions := preload("res://addons/better-tile-editor/editor/Collisions.gd")
@@ -20,6 +21,7 @@ var _mask_bits: BitGrid
 var _more_buttons := {}
 var _alt_pick: OptionButton
 var _all_layers: CheckBox
+var _on_map: CheckBox
 var _clipboard: Label
 var _keys: GridContainer
 var _clip_row: HBoxContainer
@@ -216,6 +218,14 @@ func _init() -> void:
 	_layer_row.add_child(_layer_pick)
 	outer.add_child(_layer_row)
 
+	_on_map = CheckBox.new()
+	_on_map.text = "Show on map"
+	_on_map.tooltip_text = "Draw the collision shapes of the painted cells over the open scene while this tool is selected."
+	_on_map.toggled.connect(func(on: bool):
+		_all_layers.disabled = not on
+		on_map_toggled.emit(on))
+	outer.add_child(_on_map)
+
 	_all_layers = CheckBox.new()
 	_all_layers.text = "Show every layer"
 	_all_layers.tooltip_text = "Draw the shapes of every physics layer on the map, each in its colour,\nthe one being edited stronger. Rest the mouse on the map to list what is under it."
@@ -269,6 +279,8 @@ func setup(ts: TileSet, index: int) -> void:
 	_index = index
 	_alt_pick.select(Collisions.alt_scope())
 	_all_layers.set_pressed_no_signal(Collisions.show_all_layers())
+	_on_map.set_pressed_no_signal(Collisions.overlay_on_map())
+	_all_layers.disabled = not _on_map.button_pressed
 	_all_layers.visible = ts != null and ts.get_physics_layers_count() > 1
 	var count := ts.get_physics_layers_count() if ts != null else 0
 	_layer_pick.clear()
