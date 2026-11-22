@@ -8195,9 +8195,8 @@ func _map_collision_mesh(transform: Transform2D) -> Dictionary:
 		var outline_colors := {}
 		for physics: int in drawn:
 			outline_colors[physics] = Color(drawn[physics], minf(1.0, drawn[physics].a + 0.4))
+		# Layers with collision_enabled off still show their tiles' shapes: games that bake the shapes into their own walls switch it off.
 		for map_layer: TileMapLayer in _collision_layers():
-			if not map_layer.collision_enabled:
-				continue
 			var lo := map_layer.local_to_map(map_layer.to_local(view_world.position)) - Vector2i.ONE
 			var hi := map_layer.local_to_map(map_layer.to_local(view_world.end)) + Vector2i.ONE
 			var area := Rect2i(lo, hi - lo).intersection(map_layer.get_used_rect())
