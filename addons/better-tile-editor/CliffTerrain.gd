@@ -70,6 +70,15 @@ static func is_level(n: Node) -> bool:
 	return _paints_cliff_terrain(n)
 
 
+## Whether the Level control may act on this layer. A layer only takes part in the stack once it has a
+## faces layer or paints cliff terrain, but setting its level is what creates that faces layer, so the
+## control cannot wait for it.
+static func can_set_level(n: Node) -> bool:
+	if n == null or not (n is TileMapLayer) or str(n.name) == FACES_LAYER_NAME:
+		return false
+	return not (n.get_parent() != null and bool(n.get_parent().get_meta(&"_better_terrain_no_levels", false)))
+
+
 static func _paints_cliff_terrain(tm: TileMapLayer) -> bool:
 	var ts := tm.tile_set
 	if ts == null:
