@@ -125,10 +125,11 @@ func add_pick_header(headings: Array) -> void:
 
 
 ## One layer of the picker: its name, then a card per way to pick from it. Each choice is
-## {id, icon, name} and may add color, a dot of the terrain's colour after the name.
-func add_pick_row(layer: String, choices: Array) -> void:
+## {id, icon, name} and may add color, a dot of the terrain's colour after the name. [param head_icon]
+## is the editor icon before the name: a tile layer's, or PackedScene for an instanced scene.
+func add_pick_row(layer: String, choices: Array, head_icon := &"TileMapLayer") -> void:
 	var line := _pick_line()
-	line.add_child(_layer_head(layer))
+	line.add_child(_layer_head(layer, head_icon))
 	for i in choices.size():
 		var card := _card(choices[i])
 		line.add_child(card)
@@ -138,12 +139,12 @@ func add_pick_row(layer: String, choices: Array) -> void:
 
 
 ## The layer column of a picker row: the layer icon and [param layer], its width shared.
-func _layer_head(layer: String) -> HBoxContainer:
+func _layer_head(layer: String, head_icon := &"TileMapLayer") -> HBoxContainer:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 4)
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var icon := TextureRect.new()
-	icon.texture = get_theme_icon(&"TileMapLayer", &"EditorIcons") if has_theme_icon(&"TileMapLayer", &"EditorIcons") else null
+	icon.texture = get_theme_icon(head_icon, &"EditorIcons") if has_theme_icon(head_icon, &"EditorIcons") else null
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
 	icon.modulate = Color(1, 1, 1, 0.55)
 	head.add_child(icon)

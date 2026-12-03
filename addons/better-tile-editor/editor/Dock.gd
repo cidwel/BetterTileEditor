@@ -3246,7 +3246,7 @@ func _pick_at_timed(cell: Vector2i) -> void:
 		if _picker_active() and _tool_before_pick != null:
 			_tool_before_pick.button_pressed = true
 		return
-	if entries.size() > 1 or (entries.size() == 1 and entries[0].has("target")):
+	if entries.size() > 1 or (entries.size() == 1 and (entries[0].has("target") or entries[0].kind == &"scene")):
 		if _picker_active() and _tool_before_pick != null:
 			_tool_before_pick.button_pressed = true
 		if entries.size() == 1:
@@ -3350,8 +3350,9 @@ func _pick_entries(cell: Vector2i) -> Array:
 		return []
 	var root := EditorInterface.get_edited_scene_root()
 	var point := tilemap.to_global(tilemap.map_to_local(cell))
-	# Scattered pieces are drawn in front of their layer, so they come first.
-	var entries := _scatter_piece_entries(point, root)
+	# Instanced scenes and scattered pieces are drawn in front of the layers, so they come first.
+	var entries := _scene_entries(point, root)
+	entries.append_array(_scatter_piece_entries(point, root))
 	for hit in _layers_at(point):
 		var layer: TileMapLayer = hit[0]
 		var label := str(layer.name) if layer == root else str(root.get_path_to(layer))
@@ -3363,6 +3364,119 @@ func _pick_entries(cell: Vector2i) -> Array:
 			entries.append({kind = &"terrain", layer = layer, cell = hit[1], terrain = id,
 				label = str(terrain.name), color = terrain.color})
 	return entries
+
+
+## A row for each node of the edited scene that draws under [param point], topmost first: instanced
+## scenes, markers, sprites and the bodies or areas whose collision shape covers it. Instances that hold
+## tile layers (a whole map) are left out: their tiles have their own rows.
+func _scene_entries(point: Vector2, root: Node) -> Array:
+	var hits := []
+	if root == null:
+		return hits
+	var seen := {}
+	var order := 0
+	for found in root.find_children("*", "CanvasItem", true, false):
+		order += 1
+		# Untyped: the members read below depend on the node's class.
+		var item = found
+		if item.owner != root or not item.is_visible_in_tree() or item is TileMapLayer or item is Control:
+			continue
+		var target: Node2D = null
+		var area := Rect2()
+		if not item.scene_file_path.is_empty() and item is Node2D:
+			if not item.find_children("*", "TileMapLayer", true, false).is_empty():
+				continue
+			target = item
+			area = _scene_rect(item)
+		elif item is Marker2D:
+			target = item
+			var extents: Vector2 = Vector2.ONE * float(item.gizmo_extents)
+			area = item.get_global_transform() * Rect2(-extents, extents * 2.0)
+		elif item is Sprite2D or item is AnimatedSprite2D:
+			target = item
+			area = _scene_rect(item)
+		elif item is CollisionShape2D or item is CollisionPolygon2D:
+			var local := Rect2()
+			if item is CollisionShape2D and item.shape != null:
+				local = item.shape.get_rect()
+			elif item is CollisionPolygon2D and item.polygon.size() > 0:
+				local = Rect2(item.polygon[0], Vector2.ZERO)
+				for v in item.polygon:
+					local = local.expand(v)
+			if not local.has_area():
+				continue
+			area = item.get_global_transform() * local
+			# The shape stands for the area or body it belongs to.
+			var body := item.get_parent() as Node2D
+			target = body if body is CollisionObject2D and body.owner == root else item
+		if target == null or not area.has_point(point):
+			continue
+		if seen.has(target):
+			continue
+		seen[target] = true
+		hits.append([target, [_effective_z(item), order]])
+	hits.sort_custom(func(a, b): return a[1] > b[1])
+	var entries := []
+	for hit in hits:
+		var node: Node2D = hit[0]
+		var path := str(node.name) if node == root else str(root.get_path_to(node))
+		entries.append({kind = &"scene", node = node, label = path})
+	return entries
+
+
+## Global area an instanced scene draws: its sprites, or a tile around its position when it has none.
+func _scene_rect(node: Node2D) -> Rect2:
+	var area := Rect2()
+	var items: Array = node.find_children("*", "CanvasItem", true, false)
+	items.push_front(node)
+	for item in items:
+		if not (item is CanvasItem) or not item.is_visible_in_tree():
+			continue
+		var local := Rect2()
+		if item is Sprite2D and item.texture != null:
+			local = item.get_rect()
+		elif item is AnimatedSprite2D and item.sprite_frames != null \
+				and item.sprite_frames.has_animation(item.animation) \
+				and item.sprite_frames.get_frame_count(item.animation) > 0:
+			var texture: Texture2D = item.sprite_frames.get_frame_texture(item.animation,
+				clampi(item.frame, 0, item.sprite_frames.get_frame_count(item.animation) - 1))
+			if texture != null:
+				var size := texture.get_size()
+				local = Rect2(item.offset - (size / 2.0 if item.centered else Vector2.ZERO), size)
+		elif item is TextureRect and item.texture != null:
+			local = Rect2(Vector2.ZERO, item.size)
+		if not local.has_area():
+			continue
+		var global: Rect2 = item.get_global_transform() * local
+		area = global if not area.has_area() else area.merge(global)
+	if not area.has_area():
+		var half := Vector2(8, 8)
+		if tilemap != null and tilemap.tile_set != null:
+			half = Vector2(tilemap.tile_set.tile_size) * tilemap.global_scale.abs() / 2.0
+		area = Rect2(node.global_position - half, half * 2.0)
+	return area
+
+
+## The picture of a node for its picker row: an instanced scene's sprite, a sprite's frame, else its class icon.
+func _scene_node_icon(found: Node2D) -> Texture2D:
+	var node = found
+	var icon: Texture2D = null
+	if not node.scene_file_path.is_empty() and ResourceLoader.exists(node.scene_file_path):
+		icon = _scene_sprite(load(node.scene_file_path) as PackedScene)
+	elif node is Sprite2D and node.texture != null:
+		icon = node.texture
+	elif node is AnimatedSprite2D and node.sprite_frames != null and node.sprite_frames.has_animation(node.animation) \
+			and node.sprite_frames.get_frame_count(node.animation) > 0:
+		icon = node.sprite_frames.get_frame_texture(node.animation, 0)
+	if icon == null:
+		icon = _node_class_icon(node)
+	return icon
+
+
+func _node_class_icon(node: Node) -> Texture2D:
+	var theme := EditorInterface.get_editor_theme()
+	var icon_name := &"PackedScene" if not node.scene_file_path.is_empty() else StringName(node.get_class())
+	return theme.get_icon(icon_name, &"EditorIcons") if theme.has_icon(icon_name, &"EditorIcons") else theme.get_icon(&"Node", &"EditorIcons")
 
 
 ## A row for each piece scattered under [param point], and one for its scatter terrain: a support
@@ -3398,6 +3512,14 @@ func _scatter_piece_entries(point: Vector2, root: Node) -> Array:
 ## Picks from the layer chosen in the menu and makes it the edited one: a tile row as a loose tile, a
 ## terrain row its terrain. A scattered piece's rows edit its owner ([code]target[/code]).
 func _pick_from_entry(entry: Dictionary) -> void:
+	if entry.kind == &"scene":
+		var node: Node = entry.node
+		if is_instance_valid(node):
+			var selection := EditorInterface.get_selection()
+			selection.clear()
+			selection.add_node(node)
+			EditorInterface.edit_node(node)
+		return
 	var layer: TileMapLayer = entry.layer
 	if not is_instance_valid(layer):
 		return
@@ -3468,12 +3590,16 @@ func _draw_pick_preview(overlay: Control, transform: Transform2D) -> void:
 		var hint := ""
 		if not entries.is_empty():
 			var top: Dictionary = entries[0]
-			var layers := entries.filter(func(e): return e.kind == &"layer").size()
+			var layers := entries.filter(func(e): return e.kind in [&"layer", &"scene"]).size()
 			if layers > 1:
 				hint = _choice_hint(top.label, layers - 1)
 			elif entries.size() > 1:
 				hint = "%s   (click to choose tile or terrain)" % top.label
-			preview = _block_preview(top.layer, _same_tile_cells(top.layer, top.cell))
+			elif top.kind == &"scene":
+				hint = "%s   (click to select it)" % top.label
+			var tiles := entries.filter(func(e): return e.has("layer"))
+			if not tiles.is_empty():
+				preview = _block_preview(tiles[0].layer, _same_tile_cells(tiles[0].layer, tiles[0].cell))
 		_pick_preview_cache = {cell = current_position, preview = preview, hint = hint}
 	_draw_block_preview(overlay, transform, _pick_preview_cache.preview, Color(0.4, 0.8, 1.0), _pick_preview_cache.hint)
 	PERF.end("dock.pick_preview", t)
@@ -4863,6 +4989,12 @@ func _fill_pick_menu(entries: Array, names: Array) -> void:
 	_layer_menu.add_pick_header(headings)
 	for id in entries.size():
 		var entry: Dictionary = entries[id]
+		if entry.kind == &"scene":
+			var node: Node2D = entry.node
+			var shown := node.scene_file_path.get_file().get_basename() if not node.scene_file_path.is_empty() else node.get_class()
+			var head := &"PackedScene" if not node.scene_file_path.is_empty() else StringName(node.get_class())
+			_layer_menu.add_pick_row(names[id], [{id = id, icon = _scene_node_icon(node), name = shown}], head)
+			continue
 		if entry.kind != &"layer":
 			continue
 		var tile := _cell_tile_label(entry.layer, entry.cell, false)
@@ -5013,6 +5145,11 @@ func _track_layer_menu_changed(id: int) -> void:
 		_show_chosen_regions()
 	else:
 		var entry: Dictionary = entries[id]
+		if entry.kind == &"scene":
+			_fade_layers(null)
+			_set_wand_preview(null, {})
+			update_overlay.emit()
+			return
 		match entry.kind:
 			&"all", &"seen":
 				_fade_layers(null)
@@ -5491,9 +5628,8 @@ func _sync_cliff_rows() -> void:
 	_rows_syncing = true
 	_rows_spin.value = CLIFF_TERRAIN.rows_for(tilemap) if tilemap != null else 0
 	if _level_spin != null:
-		var takes_part := tilemap != null and CLIFF_TERRAIN.is_level(tilemap)
-		_level_spin.editable = takes_part
-		_level_spin.value = CLIFF_TERRAIN.level_of(tilemap) if takes_part else 0
+		_level_spin.editable = CLIFF_TERRAIN.can_set_level(tilemap)
+		_level_spin.value = CLIFF_TERRAIN.level_of(tilemap)
 		_level_reset.disabled = level_override == null or int(level_override) < 0
 	if _fixed_z != null:
 		_fixed_z.disabled = tilemap == null
