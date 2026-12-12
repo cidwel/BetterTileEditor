@@ -170,6 +170,8 @@ static func rebuild(tm: TileMapLayer, bt, _changed_cells: Variant = null) -> Dic
 	var by_hand: Dictionary = bt.hand_placed(tm)
 	var seams: Dictionary = bt.seams(tm)
 	var regions := {}
+	# get_cell depends only on the tile, and a map repeats a few tiles over thousands of cells.
+	var type_of_tile := {}
 	for c in tm.get_used_cells():
 		if by_hand.has(c) or seams.has(c):
 			continue
@@ -181,7 +183,12 @@ static func rebuild(tm: TileMapLayer, bt, _changed_cells: Variant = null) -> Dic
 				t = index
 				break
 		if t < 0:
-			t = bt.get_cell(tm, c)
+			var key := Vector4i(sid, at.x, at.y, tm.get_cell_alternative_tile(c))
+			if type_of_tile.has(key):
+				t = type_of_tile[key]
+			else:
+				t = bt.get_cell(tm, c)
+				type_of_tile[key] = t
 		if blocks.has(t):
 			if not regions.has(t):
 				regions[t] = {}

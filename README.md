@@ -108,6 +108,15 @@ To track the latest changes instead, copy `addons/better-tile-editor` from
 
 ## Changelog
 
+### 0.5.0 (2026-12-12)
+
+- Map rebuild times after each stroke dropped from over 100 ms to about 25 ms on large maps with many layers.
+- Painting or erasing on layers with mass objects, like a pine forest, stays fast as the map grows and groups each stroke into a single undo step.
+- Single tile paints only the picked tile under the cursor without rebuilding adjacent objects.
+- Collision overlays outline each shape, add a Show on map checkbox in the side panel, and display layers with collision_enabled turned off.
+- The Cliff Level control now works on any plain tile layer.
+- The picker displays scenes, markers, sprites, and collision areas under the cursor alongside their node icons or pictures, letting you select that node directly.
+
 ### 0.4.0 (2026-10-24)
 
 - Stretch terrain: mark one block of tiles (a waterfall, a bridge, a rug) and paint any region with it. One row and one column repeat, picked in its own window with a preview.

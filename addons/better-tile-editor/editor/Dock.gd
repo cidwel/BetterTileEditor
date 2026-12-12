@@ -6252,19 +6252,25 @@ func _rebuild_cliffs_now_timed() -> void:
 		return
 
 	var changed := false
+	# Cliff rebuilds only write faces layers, so the levels' own cells hold still for the whole pass.
+	CLIFF_TERRAIN.begin_pass_cache()
 	for c in targets:
 		if c is TileMapLayer:
 			var t := PERF.begin()
 			var rep: Dictionary = CLIFF_TERRAIN.rebuild(c, BetterTileEditor, false)
 			PERF.end("cliffs.rebuild", t, "%s cells=%d written=%d" % [c.name, c.get_used_cells().size(), rep.written])
 			changed = changed or rep.written > 0 or rep.cleared > 0
+	CLIFF_TERRAIN.end_pass_cache()
 	for c in targets:
 		if c is TileMapLayer:
 			var t := PERF.begin()
 			var lk: Dictionary = EXEMPLAR_TERRAIN.rebuild(c, BetterTileEditor)
 			PERF.end("exemplar.rebuild", t, "%s cells=%d" % [c.name, c.get_used_cells().size()])
 			changed = changed or lk.region > 0 or lk.edges > 0
-			changed = STRETCH_TERRAIN.rebuild(c, BetterTileEditor).written > 0 or changed
+			t = PERF.begin()
+			var st: Dictionary = STRETCH_TERRAIN.rebuild(c, BetterTileEditor)
+			PERF.end("stretch.rebuild", t, "%s region=%d" % [c.name, st.region])
+			changed = st.written > 0 or changed
 
 	if changed:
 		update_overlay.emit()
