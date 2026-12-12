@@ -169,30 +169,44 @@ static func rebuild(tm: TileMapLayer, bt, _changed_cells: Variant = null) -> Dic
 
 	var by_hand: Dictionary = bt.hand_placed(tm)
 	var seams: Dictionary = bt.seams(tm)
-	var regions := {}
 	# get_cell depends only on the tile, and a map repeats a few tiles over thousands of cells.
 	var type_of_tile := {}
+	var candidates := {}   # cell -> stretch terrains whose block holds its tile
+	var hints := {}        # cell -> the tile's own terrain
+	var overlap := false
 	for c in tm.get_used_cells():
 		if by_hand.has(c) or seams.has(c):
 			continue
 		var sid := tm.get_cell_source_id(c)
 		var at := tm.get_cell_atlas_coords(c)
-		var t := -1
+		var key := Vector4i(sid, at.x, at.y, tm.get_cell_alternative_tile(c))
+		if not type_of_tile.has(key):
+			type_of_tile[key] = bt.get_cell(tm, c)
+		var own: int = type_of_tile[key]
+		var found := []
 		for index in blocks:
 			if int(blocks[index].source) == sid and (blocks[index].rect as Rect2i).has_point(at):
-				t = index
-				break
-		if t < 0:
-			var key := Vector4i(sid, at.x, at.y, tm.get_cell_alternative_tile(c))
-			if type_of_tile.has(key):
-				t = type_of_tile[key]
-			else:
-				t = bt.get_cell(tm, c)
-				type_of_tile[key] = t
-		if blocks.has(t):
-			if not regions.has(t):
-				regions[t] = {}
-			regions[t][c] = true
+				found.append(index)
+		if found.is_empty() and blocks.has(own):
+			found.append(own)
+		if found.is_empty():
+			continue
+		candidates[c] = found
+		hints[c] = own
+		overlap = overlap or found.size() > 1
+
+	var owners := {}
+	if overlap:
+		owners = _resolve_overlaps(candidates, hints, blocks)
+	else:
+		for c in candidates:
+			owners[c] = candidates[c][0]
+	var regions := {}
+	for c in owners:
+		var t: int = owners[c]
+		if not regions.has(t):
+			regions[t] = {}
+		regions[t][c] = true
 
 	for index in regions:
 		var region: Dictionary = regions[index]
@@ -205,6 +219,47 @@ static func rebuild(tm: TileMapLayer, bt, _changed_cells: Variant = null) -> Dic
 				tm.set_cell(cell, sid, coord)
 				report.written += 1
 	return report
+
+
+## When one stretch's block lies inside another's, a tile alone can't say which one it belongs to.
+## Each connected run of stretch cells goes to a terrain whose block holds all its tiles, picked by
+## the terrain its tiles were painted with, then by the smaller block.
+static func _resolve_overlaps(candidates: Dictionary, hints: Dictionary, blocks: Dictionary) -> Dictionary:
+	var owners := {}
+	var seen := {}
+	for start in candidates:
+		if seen.has(start):
+			continue
+		var group := [start]
+		seen[start] = true
+		var i := 0
+		while i < group.size():
+			for step in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+				var next: Vector2i = group[i] + step
+				if candidates.has(next) and not seen.has(next):
+					seen[next] = true
+					group.append(next)
+			i += 1
+		var allowed: Array = (candidates[start] as Array).duplicate()
+		var votes := {}
+		for c in group:
+			allowed = allowed.filter(func(t): return t in candidates[c])
+			votes[hints[c]] = int(votes.get(hints[c], 0)) + 1
+		if allowed.is_empty():
+			for c in group:
+				owners[c] = candidates[c][0]
+			continue
+		var best: int = allowed[0]
+		for t in allowed:
+			var area: int = (blocks[t].rect as Rect2i).get_area()
+			var best_area: int = (blocks[best].rect as Rect2i).get_area()
+			var v := int(votes.get(t, 0))
+			var best_v := int(votes.get(best, 0))
+			if v > best_v or (v == best_v and area < best_area):
+				best = t
+		for c in group:
+			owners[c] = best
+	return owners
 
 
 static func _config(ts: TileSet, terrain_index: int) -> Dictionary:
